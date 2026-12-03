@@ -20,6 +20,7 @@
 #include "enil_line.h"
 #include "enil_talkserv.h"
 #include "enil_sse.h"
+#include "enil_strbuf.h"          /* esb_set_glyph_safety() — see below */
 #include "enil_qrlogin.h"
 #include "enil_login_store.h"
 #include "enil_worker.h"
@@ -2061,6 +2062,16 @@ static int sse_event_cb(const ENILSSEEvent *ev, void *ctx)
   ENILLog(@"ENILAccount.bootstrapProcess",
           @"fonts=%@ language: preferred=%@", fonts, lang);
   enil_line_set_language([lang UTF8String]);
+}
+
+/* Thin bridge for the Legacy-tier glyph policy — see ENILAccount.h. Lives here
+ * because the macOS UI may not import enil_strbuf.h (AGENTS.md, C/Objective-C
+ * boundary); the escapers that read the flag are pure C. Call-site discipline
+ * is the caller's: main thread, before any engine/SSE thread, never at runtime
+ * (the flag is read by those threads). */
++ (void)setGlyphSafetyEnabled:(BOOL)enabled;
+{
+  esb_set_glyph_safety(enabled ? 1 : 0);
 }
 
 + (void)syncWorkerCredentialsFromKeychain;

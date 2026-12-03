@@ -1132,11 +1132,30 @@ char *enil_html_js_set_read_marker_for_reader(const char *reader_mid,
                                               const char *display_name,
                                               const char *msg_id) {
   const char *args[3];
+  char *out;
+  ENILStrBuf name;
+  const char *raw = (display_name && display_name[0]) ? display_name : reader_mid;
   if (!reader_mid || !reader_mid[0]) return NULL;
+  /* Glyph policy on the name, and nothing else. Unlike every other push here
+   * this argument is not markup built by append_message(): the page JS does
+   * lbl.appendChild(document.createTextNode(name)), so a group member's astral
+   * scalar or variation selector would reach CoreText unsanitized — the very
+   * crash the escapers were closed on, arriving on the SSE op-55 group path
+   * instead of the page load, which sanitizes the identical string via
+   * esb_html(). esb_glyph_sanitize() is the policy WITHOUT the HTML escaping
+   * this destination does not want (it is already inside a JS string).
+   * args[0] and args[2] stay raw: the page only uses them as data-reader-mid /
+   * data-msg-id lookup keys — LINE ids, never typeset — and the matching
+   * markers were written with the same raw ids. With the policy off the copy is
+   * byte-identical, so iOS and the WKWebView tiers are unaffected. */
+  if (!esb_init(&name)) return NULL;
+  esb_glyph_sanitize(&name, raw ? raw : "");
   args[0] = reader_mid;
-  args[1] = (display_name && display_name[0]) ? display_name : reader_mid;
+  args[1] = name.buf ? name.buf : raw;
   args[2] = (msg_id && msg_id[0]) ? msg_id : "";
-  return js_call("setReadMarkerForReader", args, 3);
+  out = js_call("setReadMarkerForReader", args, 3);
+  free(name.buf);
+  return out;
 }
 
 /* ============================================================================

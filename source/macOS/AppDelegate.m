@@ -2,7 +2,7 @@
 #import "AppDelegate.h"
 #import "XPFoundation.h"
 #import "ENILKeychain.h"
-#import <AltivecCore/AltivecCore.h>
+#import <AltivecCore/AltivecCore.h>   /* AICCCurrentTier() — see +initialize */
 
 // --- MainMenu Implementation ---
 @interface MainMenu (Private)
@@ -268,6 +268,56 @@
 
 // --- AppDelegate Implementation ---
 @implementation AppDelegate
+
+/* Legacy-tier glyph safety — NOT dead code, it is a crash workaround and the
+ * only tier where it is ever set. On the Legacy tier the chat pane is an
+ * in-process WebKit1 WebView (see MessageListViewController.h), and that OS's
+ * CoreText does not terminate its glyph encoder when a grapheme cluster has no
+ * covering font: TGlyphEncoder::AppendUnmappedCharRun re-enters
+ * TGlyphEncoder::RunUnicodeEncoderRecursively for the same CFRange, the
+ * terminal fallback face (LastResort.ttf, format-13 Unicode cmap) cannot be
+ * instantiated by libFontParser, and the recursion burns the 8 MB main stack
+ * down to the guard page — an EXC_BAD_ACCESS/KERN_PROTECTION_FAILURE abort on
+ * the main thread. Opening the 「ディプント代々木店」 chat reproduced it every
+ * time on OS X 10.9.5 with U+1F929 and U+260E+U+FE0E inside the rendered
+ * window; iOS and the WKWebView tiers have a CoreText that survives them.
+ *
+ * The renderer is the single funnel through which every chat page's text
+ * reaches the WebView — esb_html* for the markup and esb_glyph_sanitize() for
+ * the incremental JS pushes (a group read-receipt label goes to
+ * createTextNode(), not through an escaper) — so arming the policy here, once,
+ * at class init, before any page is built, covers first render, re-render, and
+ * every account window without touching a per-page path. Middle/Modern and iOS
+ * stay byte-identical: nothing else ever turns this on.
+ *
+ * +initialize is deliberately earlier than the -applicationDidFinishLaunching:
+ * call to +[ENILAccount bootstrapProcessWithCACertPath:] (which sets the
+ * sibling process-wide renderer policy, enil_html_set_font_dir): class
+ * initialization happens before ANY AppDelegate method, so there is no window
+ * in which a page could be built with the policy still off. The flag is written
+ * exactly once, here, on the main thread before any account engine — and so
+ * before any worker/SSE pthread — exists; esb_set_glyph_safety() must never be
+ * toggled at runtime.
+ *
+ * RESIDUAL RISK, accepted: this removes the observed trigger class, not every
+ * possible trigger. A BMP scalar no installed font covers can still drive the
+ * same AppendUnmappedCharRun recursion — U+0BD0 TAMIL OM, U+1A18 BUGINESE
+ * VOWEL SIGN U, U+A7C0 LATIN CAPITAL LETTER OLD POLISH O and the rest of the
+ * sparse/coverage-less BMP are all policy KEEP and still reach the page — and
+ * `-apple-system` remains in the Legacy CSS font stack (a family no font on
+ * this OS answers to, so the cascade still bottoms out in the fallback face).
+ * Closing that properly needs CoreText glyph-coverage queries, i.e. a UI-layer
+ * filter, or the WKWebView tiers; a hardcoded coverage table in portable C
+ * would rot faster than it helped. */
++ (void)initialize;
+{
+  if (self != [AppDelegate class]) return;
+  /* Set through the sanctioned model bridge, not the C escaper directly —
+   * UI files do not import enil_* headers (AGENTS.md, C/Objective-C boundary).
+   * Same shape as the enil_html_set_font_dir() policy in
+   * +[ENILAccount bootstrapProcessWithCACertPath:]. */
+  [ENILAccount setGlyphSafetyEnabled:(AICCCurrentTier() == AICCTierLegacy)];
+}
 
 - (void)applicationWillFinishLaunching:(NSNotification *)aNotification;
 {

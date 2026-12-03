@@ -139,6 +139,21 @@ typedef enum {
  * places on macOS vs iOS) and must be non-nil: curl needs it before any
  * network call. Raises NSInvalidArgumentException if caCertPath is nil. */
 + (void)bootstrapProcessWithCACertPath:(NSString *)caCertPath;
+/* Arm/disarm the Legacy-tier glyph-safety policy in the shared HTML renderer
+ * (the esb_html* escapers and esb_glyph_sanitize in enil_strbuf.c). Where that
+ * tier's CoreText meets a grapheme cluster no font in the cascade covers, its
+ * glyph encoder does not terminate: TGlyphEncoder::AppendUnmappedCharRun
+ * re-enters RunUnicodeEncoderRecursively for the same CFRange until the 8 MB
+ * main stack is gone, so the app dies in the WebView instead of drawing a box.
+ * Enabled, the renderer drops the cluster-forcing marks (variation selectors,
+ * U+20E3, U+200D) and replaces the scalars only LastResort.ttf claims (non-BMP,
+ * BMP private use) with U+FFFD. Off (the default) every rendered page is
+ * byte-identical to an unpatched renderer, which is what iOS and the WKWebView
+ * tiers must keep. Thin wrapper over esb_set_glyph_safety(): the UI may not
+ * import enil_* headers, so this bridge is how it arms the policy — call it on
+ * the main thread before any account engine (and therefore any worker/SSE
+ * thread) is created, and never toggle it at runtime. */
++ (void)setGlyphSafetyEnabled:(BOOL)enabled;
 /* Read ENILKeychain's worker URL/secret and push them into the C worker
  * layer. Idempotent — call at launch and on ENILKeychainDidChangeNotification. */
 + (void)syncWorkerCredentialsFromKeychain;
