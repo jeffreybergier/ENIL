@@ -3,7 +3,7 @@ include $(ALTIVEC_ROOT)/make/entry.mk
 ifeq ($(_altivec_relocated),)
 PROJECT_ROOT := $(abspath $(dir $(firstword $(MAKEFILE_LIST)))/../..)
 GROUP_ui_SOURCES = main.m AppDelegate.m XPAppKit.m AboutWindowController.m \
-          PreferencesWindowController.m ChatWindowController.m \
+          ENILIcons.m PreferencesWindowController.m ChatWindowController.m \
           ChatListViewController.m MessageListViewController.m \
           MessageSendViewController.m StickerViewController.m ENILQRImage.m \
           QRLoginWindowController.m StatusViewController.m \

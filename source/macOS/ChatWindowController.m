@@ -4,6 +4,7 @@
 #import "MessageListViewController.h"
 #import "MessageSendViewController.h"
 #import "AIFontAwesome.h"
+#import "ENILIcons.h"
 #import "XPFoundation.h"
 
 NSString * const ENILResponderPayloadChatIdKey      = @"chat_id";
@@ -68,6 +69,9 @@ static BOOL enil_chatIdEqual(NSString *a, NSString *b)
 - (void)enil_inspectorDidBecomeVisible;
 - (void)enil_syncPickerSegment;
 - (void)enil_toolbarDidRemoveItem:(NSNotification *)note;
+- (void)enil_displayScaleDidChange:(NSNotification *)note;
+- (void)enil_rebuildPickerSegmentIconsForControl:(NSSegmentedControl *)seg;
+- (NSImage *)enil_toolbarGlyphImageForIdentifier:(NSString *)identifier;
 - (NSMenuItem *)enil_attachmentMenuFormRepresentation;
 - (void)enilImagePickerSheetDidEnd:(id)sender;
 - (void)enilHideAttachments:(id)sender;
@@ -171,6 +175,20 @@ static BOOL enil_chatIdEqual(NSString *a, NSString *b)
     selector:@selector(enil_toolbarDidRemoveItem:)
         name:NSToolbarDidRemoveItemNotification
       object:[[self window] toolbar]];
+  /* Re-rasterise every glyph icon when the window moves between displays
+   * with a different backing scale. String notification names keep the
+   * 10.4-SDK path free of the 10.7+ NSWindowDidChangeBackingProperties
+   * constant (Retro-DLP does the same); both are object-scoped to this
+   * window and post on the main thread. -dealloc's removeObserver:self
+   * covers these alongside the data observers above. */
+  [[NSNotificationCenter defaultCenter] addObserver:self
+    selector:@selector(enil_displayScaleDidChange:)
+        name:@"NSWindowDidChangeBackingPropertiesNotification"
+      object:[self window]];
+  [[NSNotificationCenter defaultCenter] addObserver:self
+    selector:@selector(enil_displayScaleDidChange:)
+        name:@"NSWindowDidChangeScreenNotification"
+      object:[self window]];
 
   [engine_ startSSE];
 
@@ -707,8 +725,6 @@ static const CGFloat kSheetBtnPad = 12.0;
 {
   (void)toolbar;
   NSString *label = nil;
-  AIFontAwesomeIcon  icon  = 0;
-  AIFontAwesomeStyle style = AIFontAwesomeStyleSolid;
 
   /* Attachment item — custom NSSegmentedControl view, not a glyph button.
    * Factored before the FA-icon table because it doesn't share that shape. */
@@ -718,32 +734,7 @@ static const CGFloat kSheetBtnPad = 12.0;
     [seg setSegmentCount:4];
     /* setImage:forSegment: is 10.3+; XP_setToolTip:forSegment: is a no-op
      * on pre-10.13, so both can be called unconditionally. */
-    CGFloat scale = [[self window] XP_backingScaleFactor];
-    if (scale < 1.0) scale = 1.0;
-    [seg setImage:[AIFontAwesome imageForIcon:AIFACertificate
-                                      style:AIFontAwesomeStyleSolid
-                                   iconSize:14.0
-                                 canvasSize:20.0
-                                      scale:scale]
-       forSegment:kPickerSegStickers];
-    [seg setImage:[AIFontAwesome imageForIcon:AIFAFaceGrin
-                                      style:AIFontAwesomeStyleRegular
-                                   iconSize:14.0
-                                 canvasSize:20.0
-                                      scale:scale]
-       forSegment:kPickerSegEmoji];
-    [seg setImage:[AIFontAwesome imageForIcon:AIFAImage
-                                      style:AIFontAwesomeStyleRegular
-                                   iconSize:14.0
-                                 canvasSize:20.0
-                                      scale:scale]
-       forSegment:kPickerSegPhoto];
-    [seg setImage:[AIFontAwesome imageForIcon:AIFACircleXmark
-                                      style:AIFontAwesomeStyleRegular
-                                   iconSize:14.0
-                                 canvasSize:20.0
-                                      scale:scale]
-       forSegment:kPickerSegNone];
+    [self enil_rebuildPickerSegmentIconsForControl:seg];
     [seg XP_setToolTip:NSLocalizedString(@"Stickers", nil) forSegment:kPickerSegStickers];
     [seg XP_setToolTip:NSLocalizedString(@"Emoji",    nil) forSegment:kPickerSegEmoji];
     [seg XP_setToolTip:NSLocalizedString(@"Photo",    nil) forSegment:kPickerSegPhoto];
@@ -782,14 +773,10 @@ static const CGFloat kSheetBtnPad = 12.0;
 
   if ([identifier isEqualToString:kENILTbMoreMessages]) {
     label = NSLocalizedString(@"More Messages", nil);
-    icon = AIFATruckRampBox;
   } else if ([identifier isEqualToString:kENILTbLeaveChat]) {
     label = NSLocalizedString(@"Leave Chat", nil);
-    icon = AIFAPersonThroughWindow;
   } else if ([identifier isEqualToString:kENILTbDeleteChat]) {
     label = NSLocalizedString(@"Delete Chat", nil);
-    icon = AIFATrashCan;
-    style = AIFontAwesomeStyleRegular;
   }
   if (!label) return nil;
 
@@ -797,17 +784,101 @@ static const CGFloat kSheetBtnPad = 12.0;
     initWithItemIdentifier:identifier] autorelease];
   [item setLabel:label];
   [item setPaletteLabel:label];
-  /* 24pt glyph centred in a 32pt canvas = the regular toolbar slot, so
-   * NSToolbar draws the image 1:1 (no rescale). Rasterised at the window's
-   * backing scale (1.0 pre-HiDPI). Template image — AppKit tints. */
-  [item setImage:[AIFontAwesome imageForIcon:icon
-                                     style:style
-                                  iconSize:24.0
-                                canvasSize:32.0
-                                     scale:[[self window] XP_backingScaleFactor]]];
+  [item setImage:[self enil_toolbarGlyphImageForIdentifier:identifier]];
   [item setTarget:self];
   [item setAction:@selector(toolbarItemClicked:)];
   return item;
+}
+
+/* Rasterise the four attachment-picker segment images at the window's
+ * current backing scale. Shared by the toolbar factory (first build) and
+ * -enil_displayScaleDidChange: (window moved to a different-scale display).
+ * ENILIcons clamps a missing scale (nil window → 0.0) to 1x, so this never
+ * yields a missing icon. */
+- (void)enil_rebuildPickerSegmentIconsForControl:(NSSegmentedControl *)seg;
+{
+  CGFloat scale;
+  if (!seg) return;
+  scale = [[self window] XP_backingScaleFactor];
+  [seg setImage:[ENILIcons controlIcon:AIFACertificate
+                                 style:AIFontAwesomeStyleSolid
+                              iconSize:14.0
+                            canvasSize:20.0
+                                 scale:scale]
+      forSegment:kPickerSegStickers];
+  [seg setImage:[ENILIcons controlIcon:AIFAFaceGrin
+                                 style:AIFontAwesomeStyleRegular
+                              iconSize:14.0
+                            canvasSize:20.0
+                                 scale:scale]
+      forSegment:kPickerSegEmoji];
+  [seg setImage:[ENILIcons controlIcon:AIFAImage
+                                 style:AIFontAwesomeStyleRegular
+                              iconSize:14.0
+                            canvasSize:20.0
+                                 scale:scale]
+      forSegment:kPickerSegPhoto];
+  [seg setImage:[ENILIcons controlIcon:AIFACircleXmark
+                                 style:AIFontAwesomeStyleRegular
+                              iconSize:14.0
+                            canvasSize:20.0
+                                 scale:scale]
+      forSegment:kPickerSegNone];
+}
+
+/* Single source of truth for the glyph toolbar items' icon/style, shared by
+ * the factory and -enil_displayScaleDidChange:. Returns nil for identifiers
+ * that are not glyph items (the picker item carries its own segment view).
+ * 24pt glyph centred in a 32pt canvas = the regular toolbar slot, so
+ * NSToolbar draws the image 1:1 (no rescale). Rasterised at the window's
+ * backing scale (1.0 pre-HiDPI; ENILIcons clamps a nil-window 0.0). Template
+ * image — AppKit tints. */
+- (NSImage *)enil_toolbarGlyphImageForIdentifier:(NSString *)identifier;
+{
+  AIFontAwesomeIcon  icon  = 0;
+  AIFontAwesomeStyle style = AIFontAwesomeStyleSolid;
+
+  if ([identifier isEqualToString:kENILTbMoreMessages]) {
+    icon = AIFATruckRampBox;
+  } else if ([identifier isEqualToString:kENILTbLeaveChat]) {
+    icon = AIFAPersonThroughWindow;
+  } else if ([identifier isEqualToString:kENILTbDeleteChat]) {
+    icon = AIFATrashCan;
+    style = AIFontAwesomeStyleRegular;
+  } else {
+    return nil;
+  }
+  return [ENILIcons controlIcon:icon
+                          style:style
+                       iconSize:24.0
+                     canvasSize:32.0
+                          scale:[[self window] XP_backingScaleFactor]];
+}
+
+/* Display-change refresh: the window moved to a screen with a different
+ * backing scale (or the screen configuration changed). Re-rasterise the
+ * toolbar glyphs and the attachment-picker segments at the new scale.
+ * Rebuilding images never moves the window or screen, so this cannot
+ * re-trigger itself. Posts arrive on the main thread, so all UI work stays
+ * on main. */
+- (void)enil_displayScaleDidChange:(NSNotification *)note;
+{
+  NSToolbar *toolbar;
+  NSArray *items;
+  NSUInteger i, count;
+
+  (void)note;
+  toolbar = [[self window] toolbar];
+  if (!toolbar) return;
+  items = [toolbar items];
+  count = [items count];
+  for (i = 0; i < count; i++) {
+    NSToolbarItem *item = [items objectAtIndex:i];
+    NSImage *image =
+      [self enil_toolbarGlyphImageForIdentifier:[item itemIdentifier]];
+    if (image) [item setImage:image];
+  }
+  [self enil_rebuildPickerSegmentIconsForControl:pickerSegmented_];
 }
 
 /* Validation predicates — one source of truth shared by the toolbar

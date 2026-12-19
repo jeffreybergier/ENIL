@@ -3,6 +3,7 @@
 #import "ENILAccount.h"
 #import "ENILBottomToolbarView.h"
 #import "AIFontAwesome.h"
+#import "ENILIcons.h"
 #import "XPAppKit.h"
 #import <objc/message.h>
 #import "XPFoundation.h"
@@ -614,23 +615,23 @@ static void SticonAttachmentSetBaselineCell(NSTextAttachment *attachment) {
   CGFloat scale = [[barView_ window] XP_backingScaleFactor];
   AIFontAwesomeStyle regular = AIFontAwesomeStyleRegular;
   if (scale < 1.0) scale = 1.0;
-  [actionsSegmented_ setImage:[AIFontAwesome imageForIcon:AIFACircleXmark
-                                                  style:regular
-                                               iconSize:14.0
-                                             canvasSize:20.0
-                                                  scale:scale]
+  [actionsSegmented_ setImage:[ENILIcons controlIcon:AIFACircleXmark
+                                                style:regular
+                                             iconSize:14.0
+                                           canvasSize:20.0
+                                                scale:scale]
                    forSegment:kActionsSegClose];
-  [actionsSegmented_ setImage:[AIFontAwesome imageForIcon:AIFACircleCheck
-                                                  style:regular
-                                               iconSize:14.0
-                                             canvasSize:20.0
-                                                  scale:scale]
+  [actionsSegmented_ setImage:[ENILIcons controlIcon:AIFACircleCheck
+                                                style:regular
+                                             iconSize:14.0
+                                           canvasSize:20.0
+                                                scale:scale]
                    forSegment:kActionsSegMarkSeen];
-  [actionsSegmented_ setImage:[AIFontAwesome imageForIcon:AIFAPaperPlane
-                                                  style:regular
-                                               iconSize:14.0
-                                             canvasSize:20.0
-                                                  scale:scale]
+  [actionsSegmented_ setImage:[ENILIcons controlIcon:AIFAPaperPlane
+                                                style:regular
+                                             iconSize:14.0
+                                           canvasSize:20.0
+                                                scale:scale]
                    forSegment:kActionsSegSend];
   [actionsSegmented_ XP_setToolTip:NSLocalizedString(@"Close Chat",   nil) forSegment:kActionsSegClose];
   [actionsSegmented_ XP_setToolTip:NSLocalizedString(@"Mark as Seen", nil) forSegment:kActionsSegMarkSeen];

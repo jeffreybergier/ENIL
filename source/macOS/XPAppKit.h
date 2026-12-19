@@ -43,13 +43,17 @@
   #define XPEventModifierFlagControl      NSControlKeyMask
 #endif
 
-/* 10.12 Sierra (Text Alignment) */
+/* 10.12 Sierra (Text Alignment, Compositing Operations) */
 #if MAC_OS_X_VERSION_MAX_ALLOWED >= 101200
-  #define XPTextAlignmentCenter NSTextAlignmentCenter
+  #define XPTextAlignmentCenter           NSTextAlignmentCenter
   #define XPCompositingOperationSourceOver NSCompositingOperationSourceOver
+  #define XPCompositingOperationCopy       NSCompositingOperationCopy
+  #define XPCompositingOperationSourceIn   NSCompositingOperationSourceIn
 #else
-  #define XPTextAlignmentCenter NSCenterTextAlignment
+  #define XPTextAlignmentCenter           NSCenterTextAlignment
   #define XPCompositingOperationSourceOver NSCompositeSourceOver
+  #define XPCompositingOperationCopy       NSCompositeCopy
+  #define XPCompositingOperationSourceIn   NSCompositeSourceIn
 #endif
 
 /* 10.10 Yosemite (NSImageView scaling — NSScaleToFit deprecated) */

@@ -3,6 +3,7 @@
 #import "ENILAccount.h"
 #import "XPFoundation.h"
 #import "AIFontAwesome.h"
+#import "ENILIcons.h"
 #include <stdlib.h>
 
 /* Pane-content metrics. The pane view is sized to kPaneW × kPaneH and the
@@ -40,6 +41,7 @@ static NSString *const kTbWorker = @"ENILPrefsTb.Worker";
 - (NSToolbarItem *)makeToolbarItemWithIdentifier:(NSString *)ident
                                             icon:(AIFontAwesomeIcon)icon
                                            label:(NSString *)label;
+- (void)enil_displayScaleDidChange:(NSNotification *)note;
 @end
 
 @implementation PreferencesWindowController
@@ -79,6 +81,20 @@ static NSString *const kTbWorker = @"ENILPrefsTb.Worker";
   [tb setSizeMode:NSToolbarSizeModeDefault];
   [tb setSelectedItemIdentifier:kTbWorker];
   [window setToolbar:tb];
+
+  /* Re-rasterise the toolbar icon when the window moves between displays
+   * with a different backing scale. String notification names keep the
+   * 10.4-SDK path free of the 10.7+ NSWindowDidChangeBackingProperties
+   * constant (Retro-DLP does the same); both are object-scoped to this
+   * window and post on the main thread. -dealloc removes them. */
+  [[NSNotificationCenter defaultCenter] addObserver:self
+    selector:@selector(enil_displayScaleDidChange:)
+        name:@"NSWindowDidChangeBackingPropertiesNotification"
+      object:window];
+  [[NSNotificationCenter defaultCenter] addObserver:self
+    selector:@selector(enil_displayScaleDidChange:)
+        name:@"NSWindowDidChangeScreenNotification"
+      object:window];
 
   [window center];
 }
@@ -242,14 +258,39 @@ static NSString *const kTbWorker = @"ENILPrefsTb.Worker";
     initWithItemIdentifier:ident] autorelease];
   [item setLabel:label];
   [item setPaletteLabel:label];
-  [item setImage:[AIFontAwesome imageForIcon:icon
+  [item setImage:[ENILIcons controlIcon:icon
+                                  style:AIFontAwesomeStyleSolid
+                               iconSize:kIconPt
+                             canvasSize:kIconCanvas
+                                  scale:[[self window] XP_backingScaleFactor]]];
+  [item setTarget:self];
+  [item setAction:@selector(switchPaneAction:)];
+  return item;
+}
+
+/* Display-change refresh: re-set the toolbar item image(s) at the window's
+ * new backing scale. -itemWithIdentifier: is not in the 10.4/10.5 SDK, so
+ * scan the items. Rebuilding an image never moves the window or screen, so
+ * this cannot re-trigger itself; the notification posts on the main thread. */
+- (void)enil_displayScaleDidChange:(NSNotification *)note;
+{
+  NSToolbar *toolbar = [[self window] toolbar];
+  NSArray *items;
+  NSUInteger i, count;
+
+  (void)note;
+  if (!toolbar) return;
+  items = [toolbar items];
+  count = [items count];
+  for (i = 0; i < count; i++) {
+    NSToolbarItem *item = [items objectAtIndex:i];
+    if (![[item itemIdentifier] isEqualToString:kTbWorker]) continue;
+    [item setImage:[ENILIcons controlIcon:AIFACloud
                                      style:AIFontAwesomeStyleSolid
                                   iconSize:kIconPt
                                 canvasSize:kIconCanvas
                                      scale:[[self window] XP_backingScaleFactor]]];
-  [item setTarget:self];
-  [item setAction:@selector(switchPaneAction:)];
-  return item;
+  }
 }
 
 #pragma mark - Pane content helpers
@@ -315,6 +356,9 @@ static NSString *const kTbWorker = @"ENILPrefsTb.Worker";
 
 - (void)dealloc;
 {
+  /* NSNotificationCenter on this OS generation holds observers unsafely —
+   * drop the display-scale observers registered in -loadWindow first. */
+  [[NSNotificationCenter defaultCenter] removeObserver:self];
   [urlField_ release];
   [secretField_ release];
   [envHint_ release];

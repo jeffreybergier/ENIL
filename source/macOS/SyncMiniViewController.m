@@ -2,6 +2,7 @@
 #import "ENILResponderActions.h"
 #import "XPAppKit.h"
 #import "AIFontAwesome.h"
+#import "ENILIcons.h"
 #import "ENILBottomToolbarView.h"
 
 static const CGFloat kMiniH          = 32.0;
@@ -198,11 +199,11 @@ static void configureProgress(NSProgressIndicator *progress)
   if (!syncButton_) return;
   CGFloat scale = [[[self view] window] XP_backingScaleFactor];
   if (scale < 1.0) scale = 1.0;
-  NSImage *image = [AIFontAwesome imageForIcon:AIFAArrowRotateRight
-                                       style:AIFontAwesomeStyleSolid
-                                    iconSize:13.0
-                                  canvasSize:16.0
-                                       scale:scale];
+  NSImage *image = [ENILIcons controlIcon:AIFAArrowRotateRight
+                                     style:AIFontAwesomeStyleSolid
+                                  iconSize:13.0
+                                canvasSize:16.0
+                                     scale:scale];
   if (image) {
     [syncButton_ setImagePosition:NSImageOnly];
     [syncButton_ setImage:image];
@@ -244,11 +245,11 @@ static void configureProgress(NSProgressIndicator *progress)
                                         : NSLocalizedString(@"Disconnect", nil)];
   scale = [[[self view] window] XP_backingScaleFactor];
   if (scale < 1.0) scale = 1.0;
-  image = [AIFontAwesome imageForIcon:glyph
-                              style:AIFontAwesomeStyleSolid
-                           iconSize:13.0
-                         canvasSize:16.0
-                              scale:scale];
+  image = [ENILIcons controlIcon:glyph
+                           style:AIFontAwesomeStyleSolid
+                        iconSize:13.0
+                      canvasSize:16.0
+                           scale:scale];
   if (image) {
     [linkButton_ setImagePosition:NSImageOnly];
     [linkButton_ setImage:image];

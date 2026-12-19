@@ -2,8 +2,9 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 
-/* Every runtime check in this file gates on AICCCurrentTier() rather than
- * -respondsToSelector: / NSClassFromString. The tier is the existence proof;
+/* Runtime checks in this file gate on AICCCurrentTier() rather than
+ * -respondsToSelector: / NSClassFromString wherever the tier is a valid
+ * existence proof. The tier is the existence proof;
  * NSInvocation (for struct returns / Tiger-SDK-missing types) or typed
  * objc_msgSend casts (for Tiger-compatible argument types) are just the
  * dispatch mechanism — they assume the selector is present because the tier
@@ -11,7 +12,12 @@
  * (10.11, 11.0) map directly. APIs whose introduction sits inside a tier
  * (10.5/10.6/10.7/10.10/10.13) are gated at the NEXT tier up — we prefer
  * the older code path on the lower tier rather than risking a missing-
- * selector crash mid-tier. */
+ * selector crash mid-tier.
+ * Exception: APIs whose introduction sits mid-Legacy but whose absence must
+ * not cost the caller a feature on HiDPI/Leopard-era machines (-setRepresentedURL:,
+ * 10.5; -backingScaleFactor, 10.7) gate on -respondsToSelector: instead —
+ * the selector's presence, not the OS version band, is the real existence
+ * proof there. */
 
 #ifdef __clang__
 #pragma clang diagnostic push
@@ -187,16 +193,21 @@
     (self, @selector(setToolbarStyle:), unified);
 }
 
-/* -backingScaleFactor is 10.7+ (sub-Legacy → Middle gate). Pre-HiDPI Macs
- * are always 1.0. CGFloat return → NSInvocation. */
+/* -backingScaleFactor is 10.7+. The Legacy tier band (10.4–10.10) still
+ * contains HiDPI systems, so a tier gate would hard-code 1.0 on exactly the
+ * machines that need the real scale — respondsToSelector: is the existence
+ * proof instead (only pre-10.7, and nil receivers, fall back to 1.0).
+ * Mirrors Retro-DLP's +[RDLPAppKit backingScaleForWindow:]. CGFloat return
+ * → NSInvocation (needed across the legacy/modern ABIs). */
 - (CGFloat)XP_backingScaleFactor;
 {
   NSMethodSignature *sig;
   NSInvocation *inv;
   CGFloat scale = 1.0;
+  SEL sel = @selector(backingScaleFactor);
 
-  if (AICCCurrentTier() < AICCTierMiddle) return 1.0;
-  sig = [self methodSignatureForSelector:@selector(backingScaleFactor)];
+  if (![self respondsToSelector:sel]) return 1.0;
+  sig = [self methodSignatureForSelector:sel];
   inv = [NSInvocation invocationWithMethodSignature:sig];
   [inv setTarget:self];
   [inv setSelector:@selector(backingScaleFactor)];
