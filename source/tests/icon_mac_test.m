@@ -223,9 +223,13 @@ static void testScaleClamp(void)
   }
   /* The Tiger PPC nil-messaging garbage value (measured 10.4.11: ~1.79e166)
    * must sanitise to a visible icon at the logical canvas size, never to a
-   * missing one and never to an astronomical bitmap. The capped pixel count
-   * is ceil(canvas * cap) — the same formula the 1x/2x checks above pin
-   * exactly; here we assert the parts observed on 10.4.11. */
+   * missing one and never to an astronomical bitmap. Do NOT pin this value's
+   * pixel count: on 32-bit PPC CGFloat is float (max ~3.4e38), so the double
+   * literal 1.0e166 overflows to +inf and sanitises to 1x (32 px); on 64-bit
+   * CGFloat is double, so the value is finite and hits the 4.0 render cap
+   * (128 px). The logical canvas size is 32pt on both widths — that is what
+   * this check pins. The 4.0 cap itself is pinned pixel-exactly by the
+   * float-safe 1.0e30 check below. */
   NSImage *garbage = [ENILIcons controlIcon:AIFAGear style:AIFontAwesomeStyleSolid
                                     iconSize:24.0 canvasSize:32.0
                                          scale:1.0e166];
@@ -235,6 +239,28 @@ static void testScaleClamp(void)
     NSSize logical = [garbage size];
     requireCondition(logical.width == 32.0 && logical.height == 32.0,
       @"sanitised absurd scale keeps the logical canvas size (32pt)");
+  }
+  /* Pin kENILIconsMaxRenderScale (4.0) pixel-exactly with 1.0e30 — not
+   * 1.0e166 — because 1e30 is finite in both float and double. On the
+   * 32-bit Tiger target (CGFloat == float) and on 64-bit builds alike the
+   * value exceeds the cap and rasterises at exactly ceil(32 * 4) = 128 px
+   * (32 * 4 is exact in both widths). Same rep-finding/assertion style as
+   * the 1x/2x pixel-contract checks above. */
+  NSImage *capped = [ENILIcons controlIcon:AIFAGear style:AIFontAwesomeStyleSolid
+                                 iconSize:24.0 canvasSize:32.0
+                                      scale:1.0e30];
+  requireCondition(capped != nil,
+    @"absurd float-safe scale (1.0e30) yields a non-nil icon");
+  if (capped) {
+    NSSize cappedLogical = [capped size];
+    requireCondition(cappedLogical.width == 32.0 && cappedLogical.height == 32.0,
+      @"absurd float-safe scale keeps the logical canvas size (32pt)");
+  }
+  if (capped && [[capped representations] count]) {
+    NSBitmapImageRep *bitmap = [[capped representations] objectAtIndex:0];
+    requireCondition([bitmap pixelsWide] == 128 && [bitmap pixelsHigh] == 128,
+      @"absurd float-safe scale is capped at the 4x render cap "
+      @"(128 px for a 32pt canvas)");
   }
 }
 
